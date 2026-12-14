@@ -1,0 +1,12 @@
+{% extends "admin/base_site.html" %}
+{% block nav-sidebar %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<div class="studio preview"><section><h1>Проверка записи</h1>
+<p>Пройдите путь клиента от выбора даты до подтверждения. Пробная запись не займёт время в календаре.</p>
+{% if sample %}<p>Сейчас показаны примеры на ближайшую неделю. Чтобы увидеть свои данные, добавьте услуги и рабочие часы.</p>{% endif %}
+<a href="{% url 'admin:index' %}">‹ К расписанию</a></section>
+<form method="post" class="phone">{% csrf_token %}<div class="bubble">{{ message|linebreaksbr }}</div>
+{% for row in rows %}<div>{% for b in row %}<button type="submit" name="action" value="{{ b.callback_data }}" {% if b.callback_data == "noop" %}disabled{% endif %}>{{ b.text }}</button>{% endfor %}</div>{% endfor %}
+<div><button name="action" value="book">Начать заново</button></div></form></div>
+{% endblock %}

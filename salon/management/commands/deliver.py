@@ -49,12 +49,14 @@ def finish(job, state, delay=0):
 
 async def send(bot, job, text):
     delay = 0
+    pause = 0.1
     state = "sent"
     try:
         await bot.send_message(chat_id=job.client_id, text=text)
     except RetryAfter as exc:
         wait = exc.retry_after
         delay = int(wait.total_seconds() if isinstance(wait, timedelta) else wait) + 1
+        pause = delay
         state = "pending"
     except (Forbidden, BadRequest):
         state = "failed"
@@ -62,7 +64,7 @@ async def send(bot, job, text):
         state = "failed" if job.attempts >= 5 else "pending"
         delay = 2**job.attempts
     await sync_to_async(finish)(job, state, delay)
-    return delay if delay and state == "pending" else 0.1
+    return pause
 
 
 async def run():

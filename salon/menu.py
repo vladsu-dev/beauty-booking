@@ -36,6 +36,14 @@ def page(text, rows):
     return text, InlineKeyboardMarkup(rows + [HOME])
 
 
+def clock_label():
+    return (
+        "Время московское"
+        if settings.TIME_ZONE == "Europe/Moscow"
+        else f"Часовой пояс — {settings.TIME_ZONE}"
+    )
+
+
 def calendar_page(first, items):
     last = (first + timedelta(days=32)).replace(day=1)
     days = {t.day for t in available(first, last, items)}
@@ -61,11 +69,13 @@ def calendar_page(first, items):
     if nav:
         rows.append(nav)
     hint = (
-        "Выберите день. Точкой отмечены дни без свободного времени."
+        "Выберите дату по числу в календаре."
         if days
         else "В этом месяце свободного времени нет."
     )
-    return page(f"{MONTHS[first.month - 1]} {first.year}\n{hint}", rows)
+    return page(
+        f"Шаг 1 из 3  ·  Дата\n\n{MONTHS[first.month - 1]} {first.year}\n{hint}", rows
+    )
 
 
 def listing(text, buttons, offset, action, back, width=1):
@@ -82,10 +92,10 @@ def listing(text, buttons, offset, action, back, width=1):
     return page(text, rows + [back])
 
 
-def route(client, data):
+def route(client, data, *, items=None):
     if data == "home":
         return (
-            f"Запись на процедуры\n{settings.SALON_INFO}\nВремя указано для зоны {settings.TIME_ZONE}.",
+            f"Запись на процедуры\n\n{settings.SALON_INFO}\n\n{clock_label()}",
             InlineKeyboardMarkup(
                 [
                     BOOK,
@@ -154,7 +164,8 @@ def route(client, data):
         return page(
             "Время занято или условия изменились. Выберите время заново.", [BOOK]
         )
-    items = catalog()
+    if items is None:
+        items = catalog()
     if op == "book":
         shift = Shift.objects.filter(end__gt=timezone.now()).first()
         if not shift or not items:
@@ -172,7 +183,7 @@ def route(client, data):
         ]
         hint = "Выберите время" if buttons else "Всё время занято"
         return listing(
-            f"{day:%d.%m.%Y} · {hint} ({settings.TIME_ZONE})",
+            f"Шаг 2 из 3  ·  Время\n\n{day:%d.%m.%Y}\n{hint}. {clock_label()}.",
             buttons,
             int(args[1]) if len(args) > 1 else 0,
             f"d:{args[0]}",
@@ -193,7 +204,7 @@ def route(client, data):
                 for s in fits
             ]
             return listing(
-                f"{start:%d.%m в %H:%M} · Выберите услугу",
+                f"Шаг 3 из 3  ·  Услуга\n\n{start:%d.%m в %H:%M}\nВыберите процедуру",
                 buttons,
                 int(args[1]) if len(args) > 1 else 0,
                 f"t:{args[0]}",
@@ -205,7 +216,7 @@ def route(client, data):
                     end = start + timedelta(minutes=s.minutes)
                     token = signature(client, start, s)
                     return page(
-                        f"Проверьте запись\n{s.name} · {s.price} ₽\n{start:%d.%m.%Y с %H:%M} до {end:%H:%M} ({settings.TIME_ZONE})\n{settings.SALON_INFO}",
+                        f"Проверьте запись\n\n{s.name}\n{start:%d.%m.%Y с %H:%M} до {end:%H:%M}\n{s.minutes} мин  ·  {s.price} ₽\n{clock_label()}\n\n{settings.SALON_INFO}",
                         [
                             [
                                 button(
@@ -225,7 +236,23 @@ def handle(user, data):
         pk=user.id,
         defaults={"name": user.full_name[:160], "username": user.username or ""},
     )
+    return respond(client, data)
+
+
+def respond(client, data, *, items=None):
+    if not isinstance(data, str) or len(data) > 64:
+        return page("Кнопка устарела. Начните заново.", [BOOK])
     try:
-        return route(client, data)
+        parts = data.split(":")
+        if parts[0] in {"m", "d"} and not 1900 <= int(parts[1][:4]) <= 2100:
+            raise ValueError
+        if parts[0] in {"t", "s", "confirm"} and not 0 < int(parts[1]) < 4133980800:
+            raise ValueError
+        if any(
+            value.lstrip("-").isdigit() and abs(int(value)) > 2**63 - 1
+            for value in parts[1:]
+        ):
+            raise ValueError
+        return route(client, data, items=items)
     except (ValueError, OverflowError, IndexError, OSError):
         return page("Кнопка устарела. Начните заново.", [BOOK])

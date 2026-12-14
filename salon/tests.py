@@ -235,3 +235,76 @@ class BookingTests(TransactionTestCase):
         async_to_sync(receive)(update, None)
         update.callback_query.answer.assert_awaited_once()
         update.callback_query.edit_message_text.assert_awaited_once()
+
+    def test_dashboard_date(self):
+        self.client.force_login(get_user_model().objects.create_superuser("owner"))
+        self.book()
+        day = self.t.date().isoformat()
+        response = self.client.get("/admin/", {"date": day})
+        self.assertContains(response, "Анна")
+        self.assertContains(response, "?date=" + day)
+        response = self.client.get("/admin/salon/shift/add/", {"date": day})
+        self.assertContains(response, "10:00:00")
+        self.assertContains(response, "18:00:00")
+        self.assertEqual(
+            self.client.get("/admin/", {"date": "9999-12-31"}).status_code, 200
+        )
+
+    def test_preview_access(self):
+        self.assertEqual(self.client.get("/admin/preview/").status_code, 302)
+        self.client.force_login(
+            get_user_model().objects.create_user("staff", is_staff=True)
+        )
+        self.assertEqual(self.client.get("/admin/preview/").status_code, 403)
+        self.book()
+        self.assertNotContains(
+            self.client.get("/admin/", {"date": self.t.date().isoformat()}), "Анна"
+        )
+
+    def test_preview_rollback(self):
+        self.client.force_login(get_user_model().objects.create_superuser("owner"))
+        for demo in (False, True):
+            if demo:
+                Shift.objects.all().delete()
+                Service.objects.all().delete()
+            action = "book"
+            for prefix in ("d:", "t:", "s:", "confirm:"):
+                page = self.client.post("/admin/preview/", {"action": action})
+                action = next(
+                    b.callback_data
+                    for row in page.context["rows"]
+                    for b in row
+                    if b.callback_data.startswith(prefix)
+                )
+            self.assertContains(
+                self.client.post("/admin/preview/", {"action": action}), "Вы записаны"
+            )
+            self.assertEqual(Client.objects.count(), 2)
+            self.assertFalse(Visit.objects.exists())
+            self.assertFalse(Delivery.objects.exists())
+            self.assertEqual(Service.objects.count(), int(not demo))
+            self.assertEqual(Shift.objects.count(), int(not demo))
+
+    def test_invalid_buttons(self):
+        from .menu import respond
+
+        for action in (
+            "m:999912",
+            "d:bad",
+            "cancel:99999999999999999999999999",
+            "confirm:x",
+            "t:999999999999",
+        ):
+            self.assertIn("устарела", respond(self.a, action)[0])
+
+    def test_network_retry_is_per_recipient(self):
+        from telegram.error import NetworkError
+
+        route(self.b, "on")
+        route(self.a, "on")
+        launch(Campaign.objects.create(text="Пример").pk)
+        bot = AsyncMock()
+        bot.send_message.side_effect = NetworkError("offline")
+        first = claim()
+        self.assertEqual(async_to_sync(send)(bot, *first), 0.1)
+        self.assertNotEqual(first[0].client_id, claim()[0].client_id)

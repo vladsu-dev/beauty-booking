@@ -1,10 +1,14 @@
+from datetime import date, datetime, time
+
 from django import forms
 from django.contrib import admin
+from django.utils import timezone
 
 from .booking import cancel, launch
 from .models import Campaign, Client, Delivery, Service, Shift, Visit
 
 admin.site.site_header = "Запись в салон"
+admin.site.site_url = None
 admin.site.site_title = "Салон"
 admin.site.index_title = "Управление"
 
@@ -31,6 +35,16 @@ class Schedule(admin.ModelAdmin):
     list_display = ("start", "end", "step")
     date_hierarchy = "start"
     actions = None
+
+    def get_changeform_initial_data(self, request):
+        try:
+            day = date.fromisoformat(request.GET.get("date", ""))
+        except ValueError:
+            return {}
+        return {
+            key: timezone.make_aware(datetime.combine(day, time(hour)))
+            for key, hour in [("start", 10), ("end", 18)]
+        }
 
     def has_delete_permission(self, request, obj=None):
         if not obj or not super().has_delete_permission(request, obj):

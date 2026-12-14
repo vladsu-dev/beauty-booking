@@ -1,0 +1,25 @@
+{% load static %}
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Студия · Запись</title>
+{% if not sandbox %}<script src="https://telegram.org/js/telegram-web-app.js?65"></script>{% endif %}
+<link rel="stylesheet" href="{% static 'salon/mini.css' %}">
+<script defer src="{% static 'salon/mini.js' %}"></script>
+</head>
+<body data-mode="{% if sandbox %}demo{% else %}live{% endif %}">
+<main>
+<header>
+<div class="brand"><svg width="35" height="35" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 35Q2 33 3 14Q20 14 20 35Q20 14 37 14Q38 33 20 35M14 18Q13 11 20 4Q27 11 26 18"/></svg>Студия</div>
+<button data-action="prefs" aria-label="Акции и события"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 10a7 7 0 0 1 14 0q0 5 2 7H3q2-2 2-7M9 20q3 3 6 0"/></svg></button>
+</header>
+<nav><button data-action="book">Записаться</button><button data-action="mine">Мои записи</button></nav>
+<section id="view" aria-live="polite"><p>Загружаем расписание…</p></section>
+{% if sandbox %}
+{% csrf_token %}
+<footer><p id="demo"></p><button data-action="reset">Сбросить пример</button><a href="{% url 'admin:index' %}">В админку</a></footer>
+{% endif %}
+</main>
+</body></html>

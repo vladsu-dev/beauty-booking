@@ -41,6 +41,25 @@ class Service(m.Model):
         ordering = ["name"]
 
 
+class Master(m.Model):
+    name = m.CharField("Мастер", max_length=60, unique=True)
+    active = m.BooleanField("Принимает записи", default=True)
+    services = m.ManyToManyField(
+        Service,
+        blank=True,
+        verbose_name="Услуги",
+        help_text="Оставьте пустым, если мастер выполняет все услуги",
+    )
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "мастер"
+        verbose_name_plural = "Мастера"
+
+
 def constraints(name, condition=None):
     period = m.Func(
         "start", "end", function="TSTZRANGE", output_field=DateTimeRangeField()
@@ -49,7 +68,7 @@ def constraints(name, condition=None):
         m.CheckConstraint(condition=m.Q(end__gt=m.F("start")), name=name + "_positive"),
         ExclusionConstraint(
             name=name + "_no_overlap",
-            expressions=[(period, "&&")],
+            expressions=[("master", "="), (period, "&&")],
             condition=condition,
             violation_error_message="Интервалы пересекаются",
         ),
@@ -57,6 +76,7 @@ def constraints(name, condition=None):
 
 
 class Interval(m.Model):
+    master = m.ForeignKey(Master, on_delete=m.PROTECT, default=1, verbose_name="Мастер")
     start = m.DateTimeField("Начало", db_index=True)
     end = m.DateTimeField("Окончание")
 
@@ -89,10 +109,12 @@ class Shift(Interval):
         if (
             self.pk
             and self.visits.filter(cancelled=False)
-            .exclude(start__gte=self.start, end__lte=self.end)
+            .exclude(start__gte=self.start, end__lte=self.end, master_id=self.master_id)
             .exists()
         ):
-            raise ValidationError("За пределами интервала останутся записи клиентов.")
+            raise ValidationError(
+                "Нельзя менять мастера или оставлять действующие записи за пределами смены."
+            )
 
     def __str__(self):
         return f"{timezone.localtime(self.start):%d.%m.%Y %H:%M} – {timezone.localtime(self.end):%H:%M}"
@@ -105,6 +127,32 @@ class Shift(Interval):
 
 
 class Visit(Interval):
+    previous = m.OneToOneField(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=m.PROTECT,
+        related_name="replacement",
+        verbose_name="Прежняя запись",
+    )
+    outcome = m.CharField(
+        "Итог визита",
+        max_length=10,
+        default="planned",
+        choices=[
+            ("planned", "Запланирован"),
+            ("paid", "Посещён и оплачен"),
+            ("unpaid", "Посещён без оплаты"),
+            ("absent", "Неявка"),
+        ],
+    )
+
+    @property
+    def status(self):
+        if self.cancelled:
+            return "Перенесена" if hasattr(self, "replacement") else "Отменена"
+        return self.get_outcome_display()
+
     client = m.ForeignKey(Client, on_delete=m.PROTECT, verbose_name="Клиент")
     shift = m.ForeignKey(Shift, on_delete=m.SET_NULL, null=True, related_name="visits")
     service = m.ForeignKey(Service, on_delete=m.PROTECT)
@@ -113,10 +161,31 @@ class Visit(Interval):
     cancelled = m.BooleanField("Отменена", default=False)
 
     def __str__(self):
-        return f"{self.title} · {timezone.localtime(self.start):%d.%m.%Y %H:%M}–{timezone.localtime(self.end):%H:%M} · {self.price} ₽"
+        return f"{self.title} · {self.master} · {timezone.localtime(self.start):%d.%m.%Y %H:%M}–{timezone.localtime(self.end):%H:%M} · {self.price} ₽"
 
     class Meta:
-        constraints = constraints("visit", m.Q(cancelled=False))
+        constraints = constraints("visit", m.Q(cancelled=False)) + [
+            ExclusionConstraint(
+                name="client_no_overlap",
+                expressions=[
+                    ("client", "="),
+                    (
+                        m.Func(
+                            "start",
+                            "end",
+                            function="TSTZRANGE",
+                            output_field=DateTimeRangeField(),
+                        ),
+                        "&&",
+                    ),
+                ],
+                condition=m.Q(cancelled=False),
+            ),
+            m.CheckConstraint(
+                condition=m.Q(cancelled=False) | m.Q(outcome="planned"),
+                name="cancel_only_planned",
+            ),
+        ]
         verbose_name = "запись"
         verbose_name_plural = "Записи"
         ordering = ["start"]

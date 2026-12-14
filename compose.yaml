@@ -7,6 +7,7 @@ x-app: &app
     SALON_INFO: ${SALON_INFO:-}
     ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
     HTTPS: ${HTTPS:-0}
+    MINI_APP_URL: ${MINI_APP_URL:-}
   restart: unless-stopped
   depends_on:
     migrate: {condition: service_completed_successfully}
@@ -36,6 +37,9 @@ services:
     depends_on:
       db: {condition: service_healthy}
   admin:
+    environment:
+      <<: *env
+      BOT_TOKEN: ${BOT_TOKEN:-}
     <<: *app
     ports: ["127.0.0.1:8093:8000"]
     command: gunicorn config.wsgi -b 0.0.0.0:8000 --workers 2

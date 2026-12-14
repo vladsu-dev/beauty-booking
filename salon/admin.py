@@ -5,12 +5,21 @@ from django.contrib import admin
 from django.utils import timezone
 
 from .booking import cancel, launch
-from .models import Campaign, Client, Delivery, Service, Shift, Visit
+from .models import Campaign, Client, Delivery, Master, Service, Shift, Visit
 
 admin.site.site_header = "Запись в салон"
 admin.site.site_url = None
 admin.site.site_title = "Салон"
 admin.site.index_title = "Управление"
+
+
+@admin.register(Master)
+class Masters(admin.ModelAdmin):
+    list_display = ("name", "active")
+    filter_horizontal = ("services",)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Service)
@@ -32,7 +41,8 @@ class ShiftForm(forms.ModelForm):
 @admin.register(Shift)
 class Schedule(admin.ModelAdmin):
     form = ShiftForm
-    list_display = ("start", "end", "step")
+    list_display = ("start", "end", "master", "step")
+    list_filter = ("master",)
     date_hierarchy = "start"
     actions = None
 
@@ -68,8 +78,31 @@ class ReadOnly(admin.ModelAdmin):
         return False
 
 
+class History(admin.TabularInline):
+    model = Visit
+    fields = ("start", "end", "title", "master", "price", "result")
+    readonly_fields = fields
+    extra = 0
+    ordering = ("-start",)
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("replacement", "master")
+
+    @admin.display(description="Статус")
+    def result(self, obj):
+        return obj.status
+
+
 @admin.register(Client)
 class Clients(ReadOnly):
+    inlines = [History]
     list_display = ("name", "username", "id", "subscribed")
     search_fields = ("name", "username", "=id")
     list_filter = ("subscribed",)
@@ -77,11 +110,38 @@ class Clients(ReadOnly):
 
 @admin.register(Visit)
 class Visits(ReadOnly):
-    list_display = ("start", "end", "client", "title", "price", "cancelled")
-    list_filter = ("cancelled", "service", "start")
+    list_display = ("start", "end", "master", "client", "title", "price", "result")
+    list_filter = ("master", "cancelled", "outcome", "service", "start")
     search_fields = ("client__name", "client__username", "title")
     date_hierarchy = "start"
-    actions = ["cancel_selected"]
+    actions = ["paid", "unpaid", "absent", "reset", "cancel_selected"]
+    list_select_related = ("client", "master", "replacement")
+
+    @admin.display(description="Статус")
+    def result(self, obj):
+        return obj.status
+
+    def mark(self, request, queryset, outcome):
+        count = queryset.filter(cancelled=False, end__lte=timezone.now()).update(
+            outcome=outcome
+        )
+        self.message_user(request, f"Обновлено завершённых визитов — {count}.")
+
+    @admin.action(description="Посещён и оплачен", permissions=["cancel"])
+    def paid(self, request, queryset):
+        self.mark(request, queryset, "paid")
+
+    @admin.action(description="Посещён без оплаты", permissions=["cancel"])
+    def unpaid(self, request, queryset):
+        self.mark(request, queryset, "unpaid")
+
+    @admin.action(description="Клиент не пришёл", permissions=["cancel"])
+    def absent(self, request, queryset):
+        self.mark(request, queryset, "absent")
+
+    @admin.action(description="Снять отметку о визите", permissions=["cancel"])
+    def reset(self, request, queryset):
+        self.mark(request, queryset, "planned")
 
     def has_cancel_permission(self, request):
         return request.user.has_perm("salon.change_visit")

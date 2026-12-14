@@ -1,0 +1,36 @@
+:root {--ink:#342037;--plum:#602d58;--mist:#eee6f4;--muted:#655769;--paper:#fbf9fc}
+* {box-sizing:border-box}
+body {margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+main {max-width:510px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) clamp(12px,4vw,25px) calc(24px + env(safe-area-inset-bottom))}
+header,.brand,nav,.line,footer {display:flex;align-items:center}
+header,footer {justify-content:space-between}
+.brand {font:28px Georgia,serif;gap:8px;color:var(--plum)}
+button,a {color:var(--plum);font:inherit}
+button {border:0;background:transparent;cursor:pointer;min-height:44px;padding:8px;border-radius:13px;font-weight:500;overflow-wrap:anywhere;touch-action:manipulation}
+button:focus-visible,a:focus-visible {outline:3px solid #995b9e;outline-offset:2px}
+header button {display:grid;place-items:center;width:44px}
+nav {border-bottom:1px solid #dcd1df;margin:22px 0 28px}
+nav button {flex:1;color:var(--muted);border-radius:0;padding:10px 0;border-bottom:3px solid transparent}
+nav [aria-pressed=true] {border-color:var(--plum);color:var(--plum);font-weight:650}
+h1 {font:normal clamp(30px,8vw,39px)/1.14 Georgia,serif;margin:0 0 20px;overflow-wrap:anywhere}
+h2 {font-size:19px;margin:0 0 4px;font-weight:600}
+.detail {white-space:pre-line;color:var(--muted);margin:0 0 24px;overflow-wrap:anywhere}
+.moving {color:#246558;font-weight:600}
+.line {gap:6px;margin:7px 0;align-items:stretch}
+.line button {flex:1;min-width:0;background:var(--mist)}
+.line .offer {display:grid;text-align:left;background:white;border:1px solid #e4dbe8;padding:16px;gap:5px}
+.offer small {font-size:14px;color:var(--muted)}
+.week,.labels {gap:4px;margin:5px 0}
+.week button,.labels button {padding:0;font-variant-numeric:tabular-nums}
+.line button:disabled {background:none;cursor:default;color:var(--muted);font-size:14px}
+.week button:disabled {color:#97899b}
+.line .primary {background:var(--plum);color:white;min-height:52px}
+.line .warn {color:#933246;background:#f9e9ee}
+button:enabled:active {transform:scale(.97)}
+@media(hover:hover){button:enabled:hover {box-shadow:inset 0 0 0 2px #aa7cac}}
+footer {margin-top:30px;border-top:1px solid #e4dbe8;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+footer p {width:100%;margin-bottom:0}
+footer button {padding-left:0}
+[aria-busy=true] {opacity:.65}
+.week button:enabled {font-weight:650;box-shadow:inset 0 -2px 0 #cdb3d3}
+.week button:disabled {color:#83788a}

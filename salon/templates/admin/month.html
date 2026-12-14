@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+{% block nav-sidebar %}{% endblock %}
+{% block content %}
+<div class="office">
+<form method="{% if generate %}post{% else %}get{% endif %}">
+{% if generate %}{% csrf_token %}<p>Прошедшие даты и дни, где у мастера уже есть смены, будут пропущены. Для работы без перерыва оставьте оба поля пустыми.</p>{% endif %}
+{{ form.as_div }}
+<button class="button">{% if generate %}Создать расписание{% else %}Показать отчёт{% endif %}</button>
+</form>
+{% if summary %}
+<section>
+<h2>{{ summary.income }} ₽ за {{ form.cleaned_data.month|date:"F Y"|lower }}</h2>
+<p>Посещений — {{ summary.attended }}, оплачено — {{ summary.paid }}. Неявок — {{ summary.missed }}, отмен — {{ cancelled }}.</p>
+<p>Предстоящих записей — {{ summary.future }}. Без отметки после окончания — {{ summary.unmarked }}.</p>
+{% if groups %}<div class="report"><table><thead><tr><th>Мастер</th><th>Визиты</th><th>Оплачено</th><th>Неявки</th><th>Выручка</th></tr></thead>
+<tbody>{% for g in groups %}<tr><td data-label="Мастер">{{ g.master__name }}</td><td data-label="Визиты">{{ g.attended }}</td><td data-label="Оплачено">{{ g.paid }}</td><td data-label="Неявки">{{ g.missed }}</td><td data-label="Выручка">{{ g.income }} ₽</td></tr>{% endfor %}</tbody></table></div>{% else %}<p>Нет записей за этот месяц.</p>{% endif %}
+<p>Выручка относится к месяцу визита и учитывает полную стоимость оплаченных процедур. Переносы не входят в отмены.</p>
+<a href="{% url 'admin:salon_visit_changelist' %}">Отметить итоги визитов в разделе «Записи»</a>
+</section>
+{% endif %}
+</div>
+{% endblock %}

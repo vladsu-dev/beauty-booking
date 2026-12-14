@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from redis.exceptions import RedisError
 
-from .models import Campaign, Client, Delivery, Service, Shift, Visit
+from .models import Campaign, Client, Delivery, Master, Service, Shift, Visit
 
 KEY = "beauty:services:v1"
 
@@ -33,39 +33,68 @@ def catalog():
     return items
 
 
-def available(first, last, services):
-    """Свободные начала в диапазоне дат [first, last) и запас минут до ближайшей границы"""
+def available(first, last, services, client=None, previous=None):
+    """Для каждого времени возвращает услуги и свободных мастеров"""
     if not services:
         return {}
     now = timezone.now()
-    minimum = min(s.minutes for s in services)
+    shifts = (
+        Shift.objects.filter(
+            start__date__gte=first,
+            start__date__lt=last,
+            end__gt=now,
+            master__active=True,
+        )
+        .select_related("master")
+        .prefetch_related("master__services")
+    )
+    visits = Visit.objects.filter(
+        cancelled=False, start__date__gte=first, start__date__lt=last
+    )
+    if previous:
+        visits = visits.exclude(pk=previous.pk)
+    busy = {}
+    personal = []
+    for mid, uid, a, b in visits.values_list("master_id", "client_id", "start", "end"):
+        busy.setdefault(mid, []).append((a, b))
+        if client and client.pk == uid:
+            personal.append((a, b))
     result = {}
-    shifts = Shift.objects.filter(
-        start__date__gte=first, start__date__lt=last, end__gt=now
-    )
-    busy = list(
-        Visit.objects.filter(
-            cancelled=False, start__date__gte=first, start__date__lt=last
-        ).values_list("start", "end")
-    )
     for shift in shifts:
+        master = shift.master
+        allowed = {s.pk for s in master.services.all()}
+        options = [s for s in services if not allowed or s.pk in allowed]
+        blocks = sorted(busy.get(master.pk, []) + personal)
         start = shift.start
         while start < shift.end:
-            if start > now:
-                limit = shift.end
-                for a, b in busy:
-                    if b > start:
-                        limit = min(limit, a)
-                        break
-                minutes = (limit - start) // timedelta(minutes=1)
-                if minutes >= minimum:
-                    result[timezone.localtime(start)] = minutes
+            if start > now and not (
+                previous and previous.master_id == master.pk and previous.start == start
+            ):
+                limit = min(
+                    shift.end, next((a for a, b in blocks if b > start), shift.end)
+                )
+                for item in options:
+                    if start + timedelta(minutes=item.minutes) <= limit:
+                        result.setdefault(timezone.localtime(start), {}).setdefault(
+                            item.pk, []
+                        ).append(master)
             start += timedelta(minutes=shift.step)
-    return result
+    return dict(sorted(result.items()))
 
 
-def signature(client, start, service):
-    previous = (
+def terms(item, previous):
+    if previous:
+        return Service(
+            pk=item.pk,
+            name=previous.title,
+            price=previous.price,
+            minutes=(previous.end - previous.start) // timedelta(minutes=1),
+        )
+    return item
+
+
+def signature(client, start, service, master_id=1, previous=None):
+    last = (
         Visit.objects.filter(client=client, start=start)
         .order_by("-pk")
         .values_list("id", flat=True)
@@ -78,39 +107,78 @@ def signature(client, start, service):
         service.name,
         service.minutes,
         service.price,
-        previous,
+        last,
+        master_id,
+        previous.pk if previous else None,
     )
     return salted_hmac("booking", repr(data), algorithm="sha256").hexdigest()[:16]
 
 
 @transaction.atomic
-def reserve(client, start, pk, token):
+def reserve(client, start, pk, token, master_id=1, move_id=None):
+    old = None
+    if move_id is not None:
+        old = (
+            Visit.objects.select_for_update()
+            .filter(
+                pk=move_id,
+                client=client,
+                service_id=pk,
+                cancelled=False,
+                start__gt=timezone.now(),
+            )
+            .first()
+        )
+        if not old or (old.master_id == master_id and old.start == start):
+            return
     shift = (
         Shift.objects.select_for_update()
-        .filter(start__lte=start, end__gt=start)
+        .filter(master_id=master_id, start__lte=start, end__gt=start)
         .first()
     )
+    master = (
+        Master.objects.select_for_update().filter(pk=master_id, active=True).first()
+    )
     item = Service.objects.select_for_update().filter(pk=pk, active=True).first()
-    if not shift or not item or start <= timezone.now():
+    if not shift or not item or not master or start <= timezone.now():
         return
-    end = start + timedelta(minutes=item.minutes)
+    if old and old.start <= timezone.now():
+        return
+    allowed = set(master.services.values_list("pk", flat=True))
+    if allowed and pk not in allowed:
+        return
+    offer = terms(item, old)
+    end = start + timedelta(minutes=offer.minutes)
     if end > shift.end or (start - shift.start) % timedelta(minutes=shift.step):
         return
-    if not constant_time_compare(token, signature(client, start, item)):
+    if not constant_time_compare(
+        token, signature(client, start, offer, master_id, old)
+    ):
         return
     try:
         with transaction.atomic():
+            if old:
+                old.cancelled = True
+                old.save(update_fields=["cancelled"])
+                Delivery.objects.filter(visit=old, state="pending").update(
+                    state="skipped"
+                )
             visit = Visit.objects.create(
                 client=client,
+                master=master,
                 shift=shift,
                 service=item,
-                title=item.name,
-                price=item.price,
+                title=offer.name,
+                price=offer.price,
                 start=start,
                 end=end,
+                previous=old,
             )
     except IntegrityError as exc:
-        if exc.__cause__.diag.constraint_name == "visit_no_overlap":
+        if exc.__cause__.diag.constraint_name in {
+            "visit_no_overlap",
+            "client_no_overlap",
+        }:
             return
         raise
     due = start - timedelta(hours=24)

@@ -17,12 +17,13 @@ from .booking import available, cancel, catalog, launch, reserve, signature
 from .management.commands.bot import receive
 from .management.commands.deliver import claim, send
 from .menu import route
-from .models import Campaign, Client, Delivery, Service, Shift, Visit
+from .models import Campaign, Client, Delivery, Master, Service, Shift, Visit
 
 
 class BookingTests(TransactionTestCase):
     def setUp(self):
         self.enterContext(patch("salon.booking.KEY", "beauty:tests"))
+        Master.objects.get_or_create(pk=1, defaults={"name": "Основной мастер"})
         self.a = Client.objects.create(id=1, name="Анна")
         self.b = Client.objects.create(id=2, name="Елена")
         self.t = (timezone.localtime() + timedelta(days=3)).replace(
@@ -159,6 +160,7 @@ class BookingTests(TransactionTestCase):
             self.assertEqual(self.client.get(f"/admin/salon/{model}/").status_code, 200)
         day = self.t.strftime("%Y-%m-%d")
         data = {
+            "master": 1,
             "start_0": day,
             "start_1": "12:00",
             "end_0": day,

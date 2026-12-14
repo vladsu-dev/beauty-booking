@@ -57,3 +57,20 @@ a:focus-visible,button:focus-visible {outline:3px solid #bc69a9;outline-offset:3
  #content .studio h1 {font-size:30px}
  #header {padding:12px}
 }
+.office {display:flex;flex-wrap:wrap;gap:40px}
+.office form {width:min(380px,100%);display:grid;gap:15px}
+.office :is(input:not([type=checkbox]),select) {display:block;width:100%;height:42px;box-sizing:border-box;margin-top:6px}
+.office #id_weekdays {display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.office form p,.office section p {max-width:60ch;line-height:1.55;font-size:16px}
+.office section {min-width:0}
+.office .report {overflow-x:auto}
+.office table {width:100%}
+.office h2 {font:30px Georgia,serif}
+.studio .tools a {display:block;margin:16px 0}
+.office button.button {min-height:44px;font-size:16px}
+@media(max-width:600px){
+ .office .report thead {display:none}
+ .office .report tr {display:block;padding:12px 0}
+ .office .report td {display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
+ .office .report td::before {content:attr(data-label);font-weight:600}
+}

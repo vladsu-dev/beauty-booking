@@ -29,11 +29,13 @@ def dashboard(request):
         following=day + timedelta(days=7),
     )
     if request.user.has_perm("salon.view_visit"):
-        context["visits"] = Visit.objects.select_related("client").filter(
+        context["visits"] = Visit.objects.select_related("client", "master").filter(
             start__date=day, cancelled=False
         )
     if request.user.has_perm("salon.view_shift"):
-        context["shifts"] = Shift.objects.filter(start__date=day)
+        context["shifts"] = Shift.objects.select_related("master").filter(
+            start__date=day
+        )
     return admin.site.index(request, extra_context=context)
 
 
@@ -52,7 +54,7 @@ def preview(request):
     if not request.user.is_superuser:
         raise PermissionDenied
     action = request.POST.get("action", "book")
-    if action.split(":")[0] not in {"book", "d", "t", "m", "s", "confirm"}:
+    if action.split(":")[0] not in {"book", "d", "t", "m", "s", "pick", "confirm"}:
         action = "book"
     with transaction.atomic():
         sample = not Shift.objects.exists() and not Service.objects.exists()

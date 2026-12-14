@@ -1,0 +1,57 @@
+x-app: &app
+  image: beauty-booking-local
+  environment: &env
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+    SALON_TZ: ${SALON_TZ:-Europe/Moscow}
+    SALON_INFO: ${SALON_INFO:-}
+    ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+    HTTPS: ${HTTPS:-0}
+  restart: unless-stopped
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    redis: {condition: service_started}
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: beauty
+      POSTGRES_DB: beauty
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [data:/var/lib/postgresql/data]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "beauty"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+  migrate:
+    build: .
+    <<: *app
+    restart: "no"
+    command: python manage.py migrate --noinput
+    depends_on:
+      db: {condition: service_healthy}
+  admin:
+    <<: *app
+    ports: ["127.0.0.1:8093:8000"]
+    command: gunicorn config.wsgi -b 0.0.0.0:8000 --workers 2
+  bot:
+    <<: *app
+    profiles: [telegram]
+    environment:
+      <<: *env
+      BOT_TOKEN: ${BOT_TOKEN:-}
+    command: python manage.py bot
+  worker:
+    <<: *app
+    profiles: [telegram]
+    environment:
+      <<: *env
+      BOT_TOKEN: ${BOT_TOKEN:-}
+    command: python manage.py deliver
+volumes:
+  data:

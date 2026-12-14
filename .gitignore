@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+staticfiles/
+.local-admin
+
+.idea/
+.DS_Store

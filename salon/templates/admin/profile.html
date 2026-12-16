@@ -1,0 +1,12 @@
+{% extends "admin/base_site.html" %}
+{% block nav-sidebar %}{% endblock %}
+{% block content %}
+<div class="office profile">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <button class="button" type="submit">Сохранить изменения</button>
+    <a href="{% url 'admin:password_change' %}">Изменить пароль</a>
+  </form>
+</div>
+{% endblock %}

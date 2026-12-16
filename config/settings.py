@@ -95,7 +95,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = "ru"
 
-TIME_ZONE = os.getenv("SALON_TZ", "Europe/Moscow")
+TIME_ZONE = os.getenv("SALON_TZ", "Etc/GMT-3")
 
 USE_I18N = True
 
@@ -112,3 +112,7 @@ STATIC_URL = "static/"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MINI_APP_URL = os.getenv("MINI_APP_URL", "")
+PROMOTIONS_ENABLED = os.getenv("PROMOTIONS_ENABLED") == "1"
+SESSION_COOKIE_AGE = 8 * 3600
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SECURE_REFERRER_POLICY = "same-origin"

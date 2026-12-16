@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import connections
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 from redis.exceptions import ConnectionError
 from telegram.error import Forbidden, RetryAfter
@@ -20,6 +20,7 @@ from .menu import route
 from .models import Campaign, Client, Delivery, Master, Service, Shift, Visit
 
 
+@override_settings(PROMOTIONS_ENABLED=True)
 class BookingTests(TransactionTestCase):
     def setUp(self):
         self.enterContext(patch("salon.booking.KEY", "beauty:tests"))
@@ -119,14 +120,18 @@ class BookingTests(TransactionTestCase):
             self.assertEqual(catalog(), [])
 
     def promo(self):
-        route(self.a, "on")
+        from .test_helpers import accept_fixture
+
+        accept_fixture(self.a, ads=True)
         c = Campaign.objects.create(text="Скидка")
         self.assertEqual(launch(c.pk), 1)
         self.assertEqual(launch(c.pk), 0)
 
     def test_opt_out(self):
         self.promo()
-        route(self.a, "off")
+        from .privacy import interact
+
+        interact(self.a.pk, {"name": self.a.name, "username": ""}, "off", "bot")
         self.assertIsNone(claim())
 
     def test_worker(self):
@@ -205,7 +210,9 @@ class BookingTests(TransactionTestCase):
         self.assertTrue(visit.cancelled)
 
     def test_delayed_promo(self):
-        route(self.a, "on")
+        from .test_helpers import accept_fixture
+
+        accept_fixture(self.a, ads=True)
         c = Campaign.objects.create(text="Акция", planned=self.t)
         self.assertEqual(launch(c.pk), 1)
         self.assertIsNone(claim())
@@ -269,8 +276,17 @@ class BookingTests(TransactionTestCase):
             if demo:
                 Shift.objects.all().delete()
                 Service.objects.all().delete()
-            action = "book"
-            for prefix in ("d:", "t:", "s:", "confirm:"):
+            action = "reset"
+            for prefix in (
+                "terms",
+                "agree:",
+                "read:",
+                "allow:",
+                "d:",
+                "t:",
+                "s:",
+                "confirm:",
+            ):
                 page = self.client.post("/admin/preview/", {"action": action})
                 action = next(
                     b.callback_data
@@ -302,8 +318,10 @@ class BookingTests(TransactionTestCase):
     def test_network_retry_is_per_recipient(self):
         from telegram.error import NetworkError
 
-        route(self.b, "on")
-        route(self.a, "on")
+        from .test_helpers import accept_fixture
+
+        accept_fixture(self.b, ads=True)
+        accept_fixture(self.a, ads=True)
         launch(Campaign.objects.create(text="Пример").pk)
         bot = AsyncMock()
         bot.send_message.side_effect = NetworkError("offline")

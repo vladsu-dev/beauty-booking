@@ -4,9 +4,22 @@ from django import forms
 from django.contrib import admin
 from django.utils import timezone
 
+from .access import LoginForm
 from .booking import cancel, launch
-from .models import Campaign, Client, Delivery, Master, Service, Shift, Visit
+from .models import (
+    Acceptance,
+    Campaign,
+    Client,
+    Delivery,
+    Edition,
+    LegalSettings,
+    Master,
+    Service,
+    Shift,
+    Visit,
+)
 
+admin.site.login_form = LoginForm
 admin.site.site_header = "Запись в салон"
 admin.site.site_url = None
 admin.site.site_title = "Салон"
@@ -110,6 +123,11 @@ class Clients(ReadOnly):
 
 @admin.register(Visit)
 class Visits(ReadOnly):
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perm(
+            "salon.view_client"
+        ) and super().has_view_permission(request, obj)
+
     list_display = ("start", "end", "master", "client", "title", "price", "result")
     list_filter = ("master", "cancelled", "outcome", "service", "start")
     search_fields = ("client__name", "client__username", "title")
@@ -174,11 +192,59 @@ class Campaigns(admin.ModelAdmin):
         description="Поставить в очередь для подписчиков", permissions=["change"]
     )
     def enqueue(self, request, queryset):
+        from django.conf import settings
+
+        from .privacy import current
+
+        if not settings.PROMOTIONS_ENABLED or not current()[2]:
+            self.message_user(
+                request,
+                "Рассылки выключены или документы не опубликованы.",
+                level="warning",
+            )
+            return
         count = sum(launch(pk) for pk in queryset.values_list("pk", flat=True))
         self.message_user(request, f"Добавлено сообщений — {count}")
 
 
 @admin.register(Delivery)
 class Deliveries(ReadOnly):
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perms(
+            ["salon.view_client", "salon.view_visit", "salon.view_campaign"]
+        ) and super().has_view_permission(request, obj)
+
     list_display = ("due", "client", "kind", "campaign", "state", "attempts")
     list_filter = ("state", "kind", "campaign")
+
+
+@admin.register(LegalSettings)
+class LegalAdmin(admin.ModelAdmin):
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(Edition)
+class Versions(ReadOnly):
+    list_display = ("digest", "created")
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+
+@admin.register(Acceptance)
+class Events(ReadOnly):
+    list_display = ("at", "client", "event", "edition", "origin")
+    list_filter = ("event", "origin")
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser

@@ -3,13 +3,21 @@ import os
 from datetime import timedelta
 
 from asgiref.sync import sync_to_async
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections, transaction
 from django.utils import timezone
 from telegram import Bot
-from telegram.error import BadRequest, Forbidden, RetryAfter, TelegramError
+from telegram.error import (
+    BadRequest,
+    Forbidden,
+    InvalidToken,
+    RetryAfter,
+    TelegramError,
+)
 
 from salon.models import Delivery
+from salon.safe_logging import telegram_process
 
 
 @transaction.atomic
@@ -25,7 +33,17 @@ def claim():
         return None
     text = None
     if job.kind == "promo":
-        if job.client.subscribed:
+        from salon.privacy import current
+
+        _, digest, ready = current()
+        if (
+            settings.PROMOTIONS_ENABLED
+            and ready
+            and job.client.subscribed
+            and job.client.ads_at
+            and job.client.edition_id == digest
+            and job.client.accepted_at
+        ):
             text = job.campaign.text + "\n\nОтписаться от акций — /stop"
     elif job.kind == "cancel":
         text = f"Салон отменил вашу запись.\n{job.visit}\nВыбрать другое время — /book"
@@ -58,6 +76,9 @@ async def send(bot, job, text):
         delay = int(wait.total_seconds() if isinstance(wait, timedelta) else wait) + 1
         pause = delay
         state = "pending"
+    except InvalidToken:
+        # Ошибка общая для всей очереди. Не расходуем попытки остальных клиентов
+        raise
     except (Forbidden, BadRequest):
         state = "failed"
     except TelegramError:
@@ -82,4 +103,5 @@ class Command(BaseCommand):
     def handle(self, *args, **kwargs):
         if not os.getenv("BOT_TOKEN"):
             raise CommandError("Заполните BOT_TOKEN")
-        asyncio.run(run())
+        with telegram_process():
+            asyncio.run(run())

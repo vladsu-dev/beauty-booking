@@ -7,6 +7,16 @@ from django.utils import timezone
 
 
 class Client(m.Model):
+    accepted_at = m.DateTimeField("Согласие на обработку", null=True, blank=True)
+    edition = m.ForeignKey(
+        "Edition",
+        verbose_name="Принятая редакция",
+        null=True,
+        blank=True,
+        on_delete=m.PROTECT,
+    )
+    ads_at = m.DateTimeField("Подписка на акции", null=True, blank=True)
+    stopped_at = m.DateTimeField("Отписка", null=True, blank=True)
     id = m.BigIntegerField("Telegram ID", primary_key=True)
     name = m.CharField("Имя", max_length=160)
     username = m.CharField("Имя в Telegram", blank=True, max_length=64)
@@ -236,3 +246,95 @@ class Delivery(m.Model):
         ]
         verbose_name = "доставка"
         verbose_name_plural = "Доставка сообщений"
+
+
+class LegalSettings(m.Model):
+    operator = m.CharField("Оператор данных", max_length=180, blank=True)
+    address = m.CharField("Адрес оператора", max_length=220, blank=True)
+    contact = m.CharField(
+        "Контакт для обращений и отзыва согласия", max_length=160, blank=True
+    )
+    jurisdiction = m.CharField("Страна и применимое право", max_length=120, blank=True)
+    storage = m.CharField(
+        "Где хранятся база и резервные копии", max_length=240, blank=True
+    )
+    retention = m.CharField(
+        "Сроки хранения и порядок удаления", max_length=320, blank=True
+    )
+    processors = m.CharField(
+        "Кто имеет доступ и кому поручена обработка", max_length=320, blank=True
+    )
+    cross_border = m.CharField(
+        "Передача данных за рубеж и получатели", max_length=320, blank=True
+    )
+    published = m.BooleanField(
+        "Тексты проверены, открыть запись",
+        default=False,
+        help_text="Включайте после проверки реквизитов и документов. Изменение текстов потребует повторного согласия.",
+    )
+
+    class Meta:
+        verbose_name = "настройки документов"
+        verbose_name_plural = "Документы салона"
+        constraints = [
+            m.CheckConstraint(condition=m.Q(id=1), name="one_legal_settings")
+        ]
+
+    def __str__(self):
+        return "Документы салона" if self.published else "Документы салона · черновик"
+
+    def clean(self):
+        if self.published:
+            errors = {
+                k: "Заполните поле перед публикацией"
+                for k, v in self.info().items()
+                if not v
+            }
+            if errors:
+                raise ValidationError(errors)
+            from .documents import documents
+
+            if max(map(len, documents(self.info()).values())) > 3900:
+                raise ValidationError("Сократите сведения для отправки в Telegram.")
+
+    def info(self):
+        return {
+            f.name: getattr(self, f.name).strip()
+            for f in self._meta.fields
+            if f.name not in ("id", "published")
+        }
+
+
+class Edition(m.Model):
+    digest = m.CharField("Версия", max_length=64, primary_key=True)
+    texts = m.JSONField("Документы")
+    created = m.DateTimeField("Впервые приняты", auto_now_add=True)
+
+    def __str__(self):
+        return self.pk[:12]
+
+    class Meta:
+        verbose_name = "редакция"
+        verbose_name_plural = "Архив документов"
+
+
+class Acceptance(m.Model):
+    client = m.ForeignKey(Client, verbose_name="Клиент", on_delete=m.CASCADE)
+    edition = m.ForeignKey(Edition, verbose_name="Редакция", on_delete=m.PROTECT)
+    event = m.CharField(
+        "Действие",
+        max_length=12,
+        choices=[
+            ("terms", "Принятие соглашения"),
+            ("consent", "Обработка данных"),
+            ("ads", "Подписка на акции"),
+            ("off", "Отписка от акций"),
+        ],
+    )
+    at = m.DateTimeField("Время", default=timezone.now)
+    origin = m.CharField("Канал", max_length=12)
+
+    class Meta:
+        verbose_name = "согласие"
+        verbose_name_plural = "История согласий"
+        ordering = ["-at", "-pk"]

@@ -15,7 +15,7 @@
 <div class="hours">{% for s in shifts %}<a href="{% url 'admin:salon_shift_change' s.pk %}">{{ s.master }} · {{ s.start|date:"H:i" }} – {{ s.end|date:"H:i" }}</a>{% empty %}На этот день нет рабочих часов.{% endfor %}
 {% if perms.salon.add_shift %}<a class="add" href="{% url 'admin:salon_shift_add' %}?date={{ day|date:'Y-m-d' }}">+ Добавить часы</a>{% endif %}</div>
 {% endif %}
-{% if perms.salon.view_visit %}
+{% if perms.salon.view_visit and perms.salon.view_client %}
 <h2>Записи на день</h2>
 {% for visit in visits %}<a class="visit" href="{% url 'admin:salon_visit_change' visit.pk %}"><b>{{ visit.start|date:"H:i" }} – {{ visit.end|date:"H:i" }}</b><span>{{ visit.title }} · {{ visit.master }}<small>{{ visit.client }} · {{ visit.status }}</small></span><span>{{ visit.price }} ₽</span></a>
 {% empty %}<div class="blank">На этот день пока никто не записался.</div>{% endfor %}
@@ -24,6 +24,7 @@
 <aside>
 {% if user.is_superuser %}<a class="try" href="{% url 'preview' %}">Проверить запись в боте <span>›</span></a>{% endif %}
 <div class="tools">
+{% if user.is_superuser %}<a href="{% url 'admin:salon_legalsettings_change' 1 %}">Настроить документы</a><a href="{% url 'draft' %}">Просмотреть тексты</a>{% endif %}
 {% if user.is_superuser %}<a href="{% url 'sandbox' %}">Открыть демо Mini App</a>{% endif %}
 {% if perms.salon.add_shift and perms.salon.view_shift %}<a href="{% url 'generate' %}">Создать расписание на месяц</a>{% endif %}
 {% if perms.salon.view_visit %}<a href="{% url 'report' %}">Посещения и выручка</a>{% endif %}

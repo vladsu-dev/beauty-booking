@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models.signals import post_delete, post_save
@@ -212,7 +213,17 @@ def launch(pk):
     campaign = Campaign.objects.select_for_update().get(pk=pk)
     if campaign.launched:
         return 0
-    clients = Client.objects.filter(subscribed=True).values_list("pk", flat=True)
+    from .privacy import current
+
+    _, digest, ready = current()
+    if not ready or not settings.PROMOTIONS_ENABLED:
+        return 0
+    clients = Client.objects.filter(
+        subscribed=True,
+        ads_at__isnull=False,
+        accepted_at__isnull=False,
+        edition_id=digest,
+    ).values_list("pk", flat=True)
     jobs = [
         Delivery(client_id=i, campaign=campaign, kind="promo", due=campaign.planned)
         for i in clients

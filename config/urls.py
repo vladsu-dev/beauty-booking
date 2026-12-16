@@ -3,10 +3,18 @@ from django.urls import path
 from django.views.generic import RedirectView
 
 from salon import mini
-from salon.office import generate, report
-from salon.views import dashboard, preview
+from salon.office import generate, profile, report
+from salon.views import dashboard, legal_page, preview
 
 urlpatterns = [
+    path("app/documents/", legal_page, name="documents"),
+    path(
+        "admin/documents/",
+        admin.site.admin_view(legal_page),
+        {"draft": True},
+        name="draft",
+    ),
+    path("admin/profile/", admin.site.admin_view(profile), name="profile"),
     path("app/", mini.app, name="app"),
     path("app/api/", mini.api, name="mini-api"),
     path("admin/mini/", admin.site.admin_view(mini.sandbox), name="sandbox"),

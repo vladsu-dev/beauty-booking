@@ -8,5 +8,5 @@
 <a href="{% url 'admin:index' %}">‹ К расписанию</a></section>
 <form method="post" class="phone">{% csrf_token %}<div class="bubble">{{ message|linebreaksbr }}</div>
 {% for row in rows %}<div>{% for b in row %}<button type="submit" name="action" value="{{ b.callback_data }}" {% if b.callback_data == "noop" %}disabled{% endif %}>{{ b.text }}</button>{% endfor %}</div>{% endfor %}
-<div><button name="action" value="book">Начать заново</button></div></form></div>
+<div><button name="action" value="reset">Начать заново</button></div></form></div>
 {% endblock %}

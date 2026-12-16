@@ -3,10 +3,11 @@ x-app: &app
   environment: &env
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
     SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
-    SALON_TZ: ${SALON_TZ:-Europe/Moscow}
+    SALON_TZ: ${SALON_TZ:-Etc/GMT-3}
     SALON_INFO: ${SALON_INFO:-}
     ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
     HTTPS: ${HTTPS:-0}
+    PROMOTIONS_ENABLED: ${PROMOTIONS_ENABLED:-0}
     MINI_APP_URL: ${MINI_APP_URL:-}
   restart: unless-stopped
   depends_on:

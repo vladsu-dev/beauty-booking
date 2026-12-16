@@ -3,6 +3,8 @@ from datetime import datetime, timedelta
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import UsernameField
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
@@ -216,4 +218,38 @@ def report(request):
             "form": form,
             **data,
         },
+    )
+
+
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model = get_user_model()
+        fields = ("first_name", "last_name", "email", "username")
+        field_classes = {"username": UsernameField}
+        labels = {"username": "Логин", "email": "Электронная почта"}
+        help_texts = {"username": "Используйте этот логин при следующем входе."}
+        error_messages = {
+            "username": {"unique": "Этот логин уже занят. Выберите другой."}
+        }
+
+
+@require_http_methods(["GET", "POST"])
+def profile(request):
+    form = ProfileForm(
+        request.POST if request.method == "POST" else None, instance=request.user
+    )
+    if form.is_valid():
+        try:
+            with transaction.atomic():
+                user = form.save(commit=False)
+                user.save(update_fields=ProfileForm.Meta.fields)
+        except IntegrityError:
+            form.add_error("username", "Этот логин уже занят. Выберите другой.")
+        else:
+            messages.success(request, "Изменения сохранены.")
+            return redirect("profile")
+    return render(
+        request,
+        "admin/profile.html",
+        {**admin.site.each_context(request), "title": "Мой профиль", "form": form},
     )

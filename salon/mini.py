@@ -4,17 +4,18 @@ import os
 import time
 from urllib.parse import parse_qsl
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from .menu import respond
 from .models import Client, Master, Service, Shift, Visit
+from .privacy import interact, restore_demo
 from .views import sample_schedule
 
 
@@ -48,12 +49,13 @@ def telegram_identity(raw):
         raise PermissionDenied from None
 
 
-def payload(result, sample=False):
+def payload(result, gate, sample=False):
     message, keyboard = result
     return JsonResponse(
         {
             "message": message,
             "sample": sample,
+            "gate": gate,
             "rows": [
                 [{"label": b.text, "action": b.callback_data} for b in row]
                 for row in keyboard.inline_keyboard
@@ -65,7 +67,13 @@ def payload(result, sample=False):
 @xframe_options_exempt
 @require_GET
 def app(request):
-    return render(request, "salon/app.html")
+    from .privacy import current
+
+    return render(
+        request,
+        "salon/app.html",
+        {"promos": settings.PROMOTIONS_ENABLED, "published": current()[2]},
+    )
 
 
 # Публичная точка входа принимает только подписанные Telegram данные, без авторизации по cookie
@@ -73,9 +81,15 @@ def app(request):
 @never_cache
 @require_POST
 def api(request):
+    if (
+        request.content_type != "application/x-www-form-urlencoded"
+        and request.content_type != "multipart/form-data"
+    ):
+        return HttpResponseBadRequest()
+    if len(request.body) > 32768:
+        return HttpResponseBadRequest()
     uid, defaults = telegram_identity(request.POST.get("initData"))
-    client, _ = Client.objects.update_or_create(pk=uid, defaults=defaults)
-    return payload(respond(client, request.POST.get("action", "book")))
+    return payload(*interact(uid, defaults, request.POST.get("action", "book"), "mini"))
 
 
 @require_http_methods(["GET", "POST"])
@@ -110,12 +124,17 @@ def sandbox(request):
             if sample == state.get("sample"):
                 for entry in state.get("visits", []):
                     Visit.objects.create(client=client, **entry)
-            response = payload(
-                respond(
-                    client, action, items=list(Service.objects.filter(active=True))
-                ),
-                sample,
+            restore_demo(client, state.get("accepted"))
+            result, gate = interact(
+                client.pk,
+                {"name": client.name, "username": ""},
+                action,
+                "sandbox",
+                demo=client,
+                items=list(Service.objects.filter(active=True)),
             )
+            response = payload(result, gate, sample)
+            accepted = client.edition_id
             visits = list(
                 Visit.objects.filter(client=client).values(
                     "id",
@@ -136,6 +155,7 @@ def sandbox(request):
         request.session["practice"] = {
             "visits": visits[-30:],
             "on": client.subscribed,
+            "accepted": accepted,
             "sample": sample,
         }
         return response

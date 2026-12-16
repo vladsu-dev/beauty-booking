@@ -207,7 +207,17 @@ class Features(TransactionTestCase):
             return self.client.post("/admin/mini/", {"action": action}).json()
 
         data = step("book")
-        for prefix in ("d:", "t:", "s:", "pick:", "confirm:"):
+        for prefix in (
+            "terms",
+            "agree:",
+            "read:",
+            "allow:",
+            "d:",
+            "t:",
+            "s:",
+            "pick:",
+            "confirm:",
+        ):
             data = step(
                 next(
                     i["action"]
@@ -221,10 +231,13 @@ class Features(TransactionTestCase):
         self.assertFalse(Visit.objects.exists())
         self.assertFalse(Delivery.objects.exists())
         step("reset")
-        self.assertIn("нет предстоящих", step("mine")["message"])
+        self.assertTrue(step("mine")["gate"])
 
     @override_settings(MINI_APP_URL="https://example.org/app/")
     def test_button(self):
+        from .test_helpers import accept_fixture
+
+        accept_fixture(Client.objects.create(pk=881, name="Имя"))
         _, kb = handle(User(881, "Имя", False), "home")
         self.assertEqual(
             kb.inline_keyboard[0][0].web_app.url, "https://example.org/app/"
@@ -232,6 +245,10 @@ class Features(TransactionTestCase):
 
     @patch.dict("os.environ", {"BOT_TOKEN": "test-only"})
     def test_app(self):
+        from .test_helpers import publish_fixture
+
+        publish_fixture()
+
         def signed(age):
             pairs = {
                 "auth_date": str(int(time.time()) - age),
@@ -256,7 +273,17 @@ class Features(TransactionTestCase):
         self.assertFalse(Client.objects.filter(pk=782).exists())
         self.assertEqual(self.client.get(url).status_code, 405)
         data = self.client.post(url, {"initData": valid, "action": "book"}).json()
-        for prefix in ("d:", "t:", "s:", "pick:", "confirm:"):
+        for prefix in (
+            "terms",
+            "agree:",
+            "read:",
+            "allow:",
+            "d:",
+            "t:",
+            "s:",
+            "pick:",
+            "confirm:",
+        ):
             action = next(
                 i["action"]
                 for row in data["rows"]
@@ -346,7 +373,7 @@ class MigrationHistory(TransactionTestCase):
         from django.db.migrations.executor import MigrationExecutor
 
         before = [("salon", "0001_initial")]
-        after = [("salon", "0002_masters")]
+        after = [("salon", "0003_privacy")]
         executor = MigrationExecutor(connection)
         executor.migrate(before)
         try:
@@ -400,3 +427,76 @@ class ProxySettings(TransactionTestCase):
             response = self.client.get("/app/", HTTP_X_FORWARDED_PROTO="https")
             self.assertEqual(response.status_code, 200)
             self.assertIn("max-age=3600", response["Strict-Transport-Security"])
+
+
+class AccountTests(TransactionTestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_user("first", is_staff=True)
+        self.other = get_user_model().objects.create_superuser("second")
+        self.url = "/admin/profile/"
+        self.fields = {
+            "first_name": "Анна",
+            "last_name": "Орлова",
+            "email": "test@example.com",
+            "username": "anna",
+        }
+
+    def test_self_service(self):
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get("/admin/"), self.url)
+        response = self.client.post(
+            self.url,
+            {
+                **self.fields,
+                "id": self.other.pk,
+                "is_superuser": "1",
+                "password": "ignore",
+                "is_active": "0",
+            },
+            follow=True,
+        )
+        self.assertContains(response, "Изменения сохранены")
+        password = self.owner.password
+        self.owner.refresh_from_db()
+        self.other.refresh_from_db()
+        self.assertEqual(self.owner.password, password)
+        self.assertEqual(self.owner.get_full_name(), "Анна Орлова")
+        self.assertEqual(self.owner.email, self.fields["email"])
+        self.assertEqual(self.owner.username, "anna")
+        self.assertTrue(self.owner.is_active)
+        self.assertFalse(self.owner.is_superuser)
+        self.assertEqual(self.other.username, "second")
+
+    def test_invalid_data(self):
+        self.client.force_login(self.owner)
+        for change in (
+            {"email": "bad"},
+            {"username": "second"},
+            {"username": " "},
+            {"username": "bad name"},
+        ):
+            result = self.client.post(self.url, {**self.fields, **change})
+            self.assertTrue(result.context["form"].errors)
+            self.owner.refresh_from_db()
+            self.assertEqual(self.owner.username, "first")
+            self.assertEqual(self.owner.first_name, "")
+
+    def test_midnight_and_labels(self):
+        from datetime import UTC, datetime
+
+        master, _ = Master.objects.get_or_create(pk=1, defaults={"name": "Мастер"})
+        client = Client.objects.create(id=778, name="Тест")
+        item = Service.objects.create(name="Уход", minutes=30, price=700)
+        start = datetime(2033, 1, 31, 21, 0, tzinfo=UTC)
+        self.assertEqual(
+            timezone.localtime(start).strftime("%Y-%m-%d %H:%M"), "2033-02-01 00:00"
+        )
+        Shift.objects.create(start=start, end=start + timedelta(hours=1), master=master)
+        for action in ("home", "d:20330201", f"s:{int(start.timestamp())}:{item.pk}"):
+            text, keyboard = respond(client, action, items=[item])
+            self.assertNotRegex(text.lower(), r"московск|местн|часовой пояс|utc|gmt")
+            if action.startswith("d:"):
+                self.assertIn("00:00", str(keyboard))
+            if action.startswith("s:"):
+                self.assertIn("01.02.2033 с 00:00 до 00:30", text)

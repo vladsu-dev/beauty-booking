@@ -3,4 +3,4 @@
 {% block title %}{{ title }} | Студия{% endblock %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'salon/studio.css' %}">{% endblock %}
 {% block branding %}<div id="site-name"><a href="{% url 'admin:index' %}"><svg width="35" height="35" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 35Q2 33 3 14Q20 14 20 35Q20 14 37 14Q38 33 20 35M14 18Q13 11 20 4Q27 11 26 18"/></svg>Студия</a></div>{% endblock %}
-{% block welcome-msg %}<strong>{{ user.get_username }}</strong> · {% endblock %}
+{% block welcome-msg %}<a class="account" href="{% url 'profile' %}">Мой профиль</a> · {% endblock %}

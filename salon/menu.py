@@ -7,7 +7,7 @@ from django.utils import timezone
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from .booking import available, cancel, catalog, reserve, signature, terms
-from .models import Client, Delivery, Shift, Visit
+from .models import Shift, Visit
 
 MONTHS = [
     "Январь",
@@ -35,14 +35,6 @@ BOOK = [button("Выбрать дату", "book")]
 
 def page(text, rows):
     return text, InlineKeyboardMarkup(rows + [HOME])
-
-
-def clock_label():
-    return (
-        "Время московское"
-        if settings.TIME_ZONE == "Europe/Moscow"
-        else f"Часовой пояс — {settings.TIME_ZONE}"
-    )
 
 
 def calendar_page(first, items, client, old):
@@ -129,31 +121,24 @@ def route(client, data, *, items=None):
 def screen(client, data, *, items=None, old=None):
     if data == "home":
         return (
-            f"Запись на процедуры\n\n{settings.SALON_INFO}\n\n{clock_label()}",
+            f"Запись на процедуры\n\n{settings.SALON_INFO}".strip(),
             InlineKeyboardMarkup(
                 [
                     BOOK,
                     [button("Мои записи", "mine")],
-                    [button("Акции и события", "prefs")],
+                    *(
+                        [[button("Акции и события", "prefs")]]
+                        if settings.PROMOTIONS_ENABLED
+                        else []
+                    ),
+                    [button("Документы", "legal")],
                 ]
             ),
         )
-    if data in ("on", "off", "prefs"):
-        if data != "prefs":
-            client.subscribed = data == "on"
-            client.save(update_fields=["subscribed"])
-            if data == "off":
-                Delivery.objects.filter(
-                    client=client, kind="promo", state="pending"
-                ).update(state="skipped")
-        if client.subscribed:
-            return page(
-                "Вы получаете новости о скидках и событиях.",
-                [[button("Отписаться", "off")]],
-            )
+    if data == "prefs" and client.subscribed:
         return page(
-            "Хотите получать сообщения о скидках и событиях салона? Отписаться можно в этом меню.",
-            [[button("Подписаться", "on")]],
+            "Вы получаете новости о скидках и событиях.",
+            [[button("Отписаться", "off")]],
         )
     op, *args = data.split(":")
     if op in ("mine", "ask", "cancel", "check"):
@@ -242,7 +227,7 @@ def screen(client, data, *, items=None, old=None):
         ]
         hint = "Выберите время" if buttons else "Всё время занято"
         return listing(
-            f"Время записи\n\n{day:%d.%m.%Y}\n{hint}. {clock_label()}.",
+            f"Время записи\n\n{day:%d.%m.%Y}\n{hint}.",
             buttons,
             int(args[1]) if len(args) > 1 else 0,
             f"d:{args[0]}",
@@ -299,7 +284,7 @@ def screen(client, data, *, items=None, old=None):
                         return page("Мастер уже занят.", [back])
                     token = signature(client, start, s, master.pk, old)
                     return page(
-                        f"Проверьте запись\n\n{s.name}\nМастер — {master.name}\n{start:%d.%m.%Y с %H:%M} до {end:%H:%M}\n{s.minutes} мин  ·  {s.price} ₽\n{clock_label()}\n\n{settings.SALON_INFO}",
+                        f"Проверьте запись\n\n{s.name}\nМастер — {master.name}\n{start:%d.%m.%Y с %H:%M} до {end:%H:%M}\n{s.minutes} мин  ·  {s.price} ₽\n\n{settings.SALON_INFO}",
                         [
                             [
                                 button(
@@ -325,12 +310,19 @@ def screen(client, data, *, items=None, old=None):
 
 
 def handle(user, data):
-    client, _ = Client.objects.update_or_create(
-        pk=user.id,
-        defaults={"name": user.full_name[:160], "username": user.username or ""},
+    from .privacy import interact
+
+    (text, keyboard), gate = interact(
+        user.id,
+        {"name": user.full_name[:160], "username": user.username or ""},
+        data,
+        "bot",
     )
-    text, keyboard = respond(client, data)
-    if data in ("home", "book") and settings.MINI_APP_URL.startswith("https://"):
+    if (
+        not gate
+        and (data in ("home", "book") or data.startswith("allow:"))
+        and settings.MINI_APP_URL.startswith("https://")
+    ):
         app = InlineKeyboardButton(
             "Открыть мини-приложение", web_app=WebAppInfo(url=settings.MINI_APP_URL)
         )

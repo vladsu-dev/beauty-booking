@@ -1,0 +1,16 @@
+{% load static %}
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Документы студии</title>
+<link rel="stylesheet" href="{% static 'salon/mini.css' %}">
+</head>
+<body><main class="legal">
+{% if draft %}<a href="{% url 'admin:index' %}">‹ В админку</a>
+<p>{% if published %}Опубликовано{% else %}Проекты для проверки. Запись закрыта.{% endif %}</p>
+<a href="{% url 'admin:salon_legalsettings_change' 1 %}">Изменить реквизиты</a>{% endif %}
+<h1>Документы студии</h1>
+{% for key,title,body in sections %}<a href="#{{ key }}">{{ title }}</a>{% endfor %}
+{% for key,title,body in sections %}<article id="{{ key }}"><h2>{{ title }}</h2>{{ body|linebreaks }}</article>{% endfor %}
+<small>Редакция {{ version }}</small>
+</main></body></html>

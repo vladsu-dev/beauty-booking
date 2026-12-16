@@ -74,3 +74,9 @@ a:focus-visible,button:focus-visible {outline:3px solid #bc69a9;outline-offset:3
  .office .report td {display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
  .office .report td::before {content:attr(data-label);font-weight:600}
 }
+#content .timezonewarning {display:none}
+.profile input {padding:8px 12px;border:1px solid #d6c9d8;border-radius:8px;background:white;color:var(--ink,#302437);font-size:16px}
+.profile .helptext {display:block;margin-top:5px;color:var(--body-quiet-color)}
+.profile .errorlist {margin:4px 0}
+.profile .errorlist li {color:#963047}
+#header .account {font-weight:600}

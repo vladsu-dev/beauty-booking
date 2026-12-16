@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -7,8 +8,8 @@ from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from .menu import respond
 from .models import Client, Service, Shift, Visit
+from .privacy import interact, restore_demo
 
 
 def dashboard(request):
@@ -28,7 +29,7 @@ def dashboard(request):
         previous=day - timedelta(days=7),
         following=day + timedelta(days=7),
     )
-    if request.user.has_perm("salon.view_visit"):
+    if request.user.has_perms(["salon.view_visit", "salon.view_client"]):
         context["visits"] = Visit.objects.select_related("client", "master").filter(
             start__date=day, cancelled=False
         )
@@ -54,16 +55,24 @@ def preview(request):
     if not request.user.is_superuser:
         raise PermissionDenied
     action = request.POST.get("action", "book")
-    if action.split(":")[0] not in {"book", "d", "t", "m", "s", "pick", "confirm"}:
+    if request.method == "GET" or action == "reset":
+        request.session.pop("bot_demo", None)
         action = "book"
     with transaction.atomic():
         sample = not Shift.objects.exists() and not Service.objects.exists()
         if sample:
             sample_schedule()
         client = Client.objects.create(pk=-request.user.pk, name="Предпросмотр")
-        message, keyboard = respond(
-            client, action, items=list(Service.objects.filter(active=True))
+        restore_demo(client, request.session.get("bot_demo"))
+        (message, keyboard), gate = interact(
+            client.pk,
+            {"name": client.name, "username": ""},
+            action,
+            "preview",
+            demo=client,
+            items=list(Service.objects.filter(active=True)),
         )
+        request.session["bot_demo"] = client.edition_id
         transaction.set_rollback(True)
     rows = [
         row
@@ -79,5 +88,32 @@ def preview(request):
             "message": message,
             "rows": rows,
             "sample": sample,
+        },
+    )
+
+
+@require_http_methods(["GET"])
+def legal_page(request, draft=False):
+    from django.http import Http404
+
+    from .privacy import current
+
+    if draft and not request.user.is_superuser:
+        raise PermissionDenied
+    texts, version, ready = current()
+    if not draft and not ready:
+        raise Http404
+    return render(
+        request,
+        "salon/legal.html",
+        {
+            "sections": [
+                (key, *text.split("\n\n", 1))
+                for key, text in texts.items()
+                if key != "ads" or draft or settings.PROMOTIONS_ENABLED
+            ],
+            "version": version[:12],
+            "draft": draft,
+            "published": ready,
         },
     )

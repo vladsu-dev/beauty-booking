@@ -113,6 +113,11 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MINI_APP_URL = os.getenv("MINI_APP_URL", "")
 PROMOTIONS_ENABLED = os.getenv("PROMOTIONS_ENABLED") == "1"
+MINI_RATE_LIMIT = int(os.getenv("MINI_RATE_LIMIT", "60"))
+MINI_IP_RATE_LIMIT = int(os.getenv("MINI_IP_RATE_LIMIT", "300"))
+MINI_RATE_WINDOW = int(os.getenv("MINI_RATE_WINDOW", "60"))
+# Число доверенных обратных прокси перед Gunicorn. Ноль — не читать X-Forwarded-For.
+TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS", "0"))
 SESSION_COOKIE_AGE = 8 * 3600
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SECURE_REFERRER_POLICY = "same-origin"

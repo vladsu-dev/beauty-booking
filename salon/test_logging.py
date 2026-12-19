@@ -72,9 +72,13 @@ class LoggingTests(SimpleTestCase):
     def test_worker_stops_on_invalid_token(self):
         sender = AsyncMock()
         sender.send_message.side_effect = InvalidToken(TOKEN)
-        with self.assertRaises(InvalidToken):
+        with (
+            patch.object(deliver, "before_send", return_value=True),
+            patch.object(deliver, "finish"),
+            self.assertRaises(InvalidToken),
+        ):
             async_to_sync(deliver.send)(
-                sender, SimpleNamespace(client_id=1), PRIVATE_TEXT
+                sender, SimpleNamespace(pk=1, client_id=1, attempts=1), PRIVATE_TEXT
             )
 
     def test_network_failure_does_not_disclose_the_url(self):

@@ -18,7 +18,8 @@
 </div>
 </header>
 <nav hidden aria-label="Записи"><button data-action="book">Записаться</button><button data-action="mine">Мои записи</button></nav>
-<section id="view" aria-live="polite"><p>Загрузка…</p></section>
+<section id="view"><p>Загрузка…</p></section>
+<p id="status" class="sr-only" role="status" aria-live="polite"></p>
 {% if sandbox %}
 {% csrf_token %}
 <footer><p id="demo"></p><button data-action="reset">Сбросить демо</button><a href="{% url 'admin:index' %}">В админку</a></footer>{% elif published %}<footer id="public-docs"><a href="/app/documents/" target="_blank" rel="noopener">Правила и политика обработки данных</a></footer>

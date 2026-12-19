@@ -9,6 +9,10 @@ x-app: &app
     HTTPS: ${HTTPS:-0}
     PROMOTIONS_ENABLED: ${PROMOTIONS_ENABLED:-0}
     MINI_APP_URL: ${MINI_APP_URL:-}
+    MINI_RATE_LIMIT: ${MINI_RATE_LIMIT:-60}
+    MINI_IP_RATE_LIMIT: ${MINI_IP_RATE_LIMIT:-300}
+    MINI_RATE_WINDOW: ${MINI_RATE_WINDOW:-60}
+    TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
   restart: unless-stopped
   depends_on:
     migrate: {condition: service_completed_successfully}

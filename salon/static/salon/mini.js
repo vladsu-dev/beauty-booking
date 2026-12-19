@@ -3,6 +3,7 @@
 const demo = document.body.dataset.mode === "demo";
 const tg = window.Telegram?.WebApp;
 const view = document.querySelector("#view");
+const status = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const headerActions = document.querySelectorAll("header button");
 const op = action => action.replace(/^r:-?\d+:/, "").split(":")[0];
@@ -93,7 +94,15 @@ function booking(fragment, message, rows) {
   }
 }
 
-function render(data, action) {
+function focusView() {
+  const target = view.querySelector("h1") || view.querySelector("p");
+  if (!target) return;
+  target.tabIndex = -1;
+  target.focus({preventScroll: true});
+  window.scrollTo(0, 0);
+}
+
+function render(data, action, moveFocus) {
   const locked = data.gate === true;
   const fragment = document.createDocumentFragment();
   const reading = locked || ["terms", "privacy", "consent", "ads", "legal"].includes(op(action));
@@ -102,6 +111,8 @@ function render(data, action) {
   build(fragment, data.message, data.rows);
   navigation(locked, reading ? "legal" : action);
   view.replaceChildren(fragment);
+  status.textContent = "";
+  if (moveFocus) focusView();
   if (demo) {
     const note = document.querySelector("#demo");
     note.hidden = locked;
@@ -109,14 +120,16 @@ function render(data, action) {
   }
 }
 
-async function run(action) {
+async function run(action, {moveFocus = true} = {}) {
   if (pending) return;
   if (!demo && !tg?.initData) {
     view.replaceChildren(element("p", "Откройте приложение из чата с ботом."));
+    status.textContent = "Откройте приложение из чата с ботом.";
     return;
   }
   pending = true;
   view.setAttribute("aria-busy", "true");
+  status.textContent = "Загружаем…";
   try {
     const body = new URLSearchParams({action});
     if (demo) body.set("csrfmiddlewaretoken", document.querySelector("[name=csrfmiddlewaretoken]").value);
@@ -127,16 +140,28 @@ async function run(action) {
     if (res.status === 403) {
       navigation(true);
       view.replaceChildren(element("p", "Сеанс истёк. Откройте приложение заново."));
+      status.textContent = "Сеанс истёк. Откройте приложение заново.";
+      return;
+    }
+    if (res.status === 429) {
+      const wait = Number(res.headers.get("Retry-After"));
+      const text = wait > 0 ? `Слишком много действий. Повторите через ${wait} с.` :
+        "Слишком много действий. Повторите позже.";
+      const retry = {action: "book", label: "Повторить"};
+      view.replaceChildren(element("p", text), button(retry));
+      status.textContent = text;
+      focusView();
       return;
     }
     if (!res.ok) throw new Error();
-    render(await res.json(), action);
-    window.scrollTo(0, 0);
+    render(await res.json(), action, moveFocus);
   } catch {
     const check = !nav.hidden && ["confirm", "cancel"].includes(op(action));
     const retry = check ? {action: "mine", label: "Проверить мои записи"} :
       {action: "book", label: "Обновить"};
     view.replaceChildren(element("p", "Не удалось загрузить данные."), button(retry));
+    status.textContent = "Не удалось загрузить данные.";
+    focusView();
   } finally {
     pending = false;
     view.removeAttribute("aria-busy");
@@ -149,4 +174,4 @@ document.addEventListener("click", event => {
 });
 tg?.ready();
 tg?.expand();
-run("book");
+run("book", {moveFocus: false});

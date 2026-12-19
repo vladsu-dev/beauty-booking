@@ -66,20 +66,25 @@ def available(first, last, services, client=None, previous=None):
         allowed = {s.pk for s in master.services.all()}
         options = [s for s in services if not allowed or s.pk in allowed]
         blocks = sorted(busy.get(master.pk, []) + personal)
-        start = shift.start
-        while start < shift.end:
-            if start > now and not (
-                previous and previous.master_id == master.pk and previous.start == start
+        # Двигаемся по реальным моментам времени в UTC. При переходе на летнее
+        # время локальные часы не должны создавать несуществующие слоты.
+        moment = shift.start
+        while moment < shift.end:
+            start = timezone.localtime(moment)
+            if moment > now and not (
+                previous
+                and previous.master_id == master.pk
+                and previous.start == moment
             ):
                 limit = min(
-                    shift.end, next((a for a, b in blocks if b > start), shift.end)
+                    shift.end, next((a for a, b in blocks if b > moment), shift.end)
                 )
                 for item in options:
-                    if start + timedelta(minutes=item.minutes) <= limit:
-                        result.setdefault(timezone.localtime(start), {}).setdefault(
-                            item.pk, []
-                        ).append(master)
-            start += timedelta(minutes=shift.step)
+                    if moment + timedelta(minutes=item.minutes) <= limit:
+                        result.setdefault(start, {}).setdefault(item.pk, []).append(
+                            master
+                        )
+            moment += timedelta(minutes=shift.step)
     return dict(sorted(result.items()))
 
 
@@ -211,7 +216,7 @@ def cancel(pk, client=None):
 @transaction.atomic
 def launch(pk):
     campaign = Campaign.objects.select_for_update().get(pk=pk)
-    if campaign.launched:
+    if campaign.launched or campaign.cancelled_at:
         return 0
     from .privacy import current
 
@@ -232,3 +237,16 @@ def launch(pk):
     campaign.launched = timezone.now()
     campaign.save(update_fields=["launched"])
     return len(jobs)
+
+
+@transaction.atomic
+def withdraw(pk):
+    """Снимает ещё не отправленные сообщения кампании; история остаётся."""
+    campaign = Campaign.objects.select_for_update().filter(pk=pk).first()
+    if not campaign or not campaign.launched or campaign.cancelled_at:
+        return 0
+    campaign.cancelled_at = timezone.now()
+    campaign.save(update_fields=["cancelled_at"])
+    return Delivery.objects.filter(
+        campaign=campaign, kind="promo", state="pending"
+    ).update(state="skipped")

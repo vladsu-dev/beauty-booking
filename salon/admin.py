@@ -5,7 +5,7 @@ from django.contrib import admin
 from django.utils import timezone
 
 from .access import LoginForm
-from .booking import cancel, launch
+from .booking import cancel, launch, withdraw
 from .models import (
     Acceptance,
     Campaign,
@@ -175,8 +175,8 @@ class Visits(ReadOnly):
 
 @admin.register(Campaign)
 class Campaigns(admin.ModelAdmin):
-    list_display = ("__str__", "planned", "launched")
-    actions = ["enqueue"]
+    list_display = ("__str__", "planned", "launched", "cancelled_at")
+    actions = ["enqueue", "stop"]
 
     def has_delete_permission(self, request, obj=None):
         return bool(
@@ -205,6 +205,14 @@ class Campaigns(admin.ModelAdmin):
             return
         count = sum(launch(pk) for pk in queryset.values_list("pk", flat=True))
         self.message_user(request, f"Добавлено сообщений — {count}")
+
+    @admin.action(
+        description="Остановить рассылку и пропустить ожидающие сообщения",
+        permissions=["change"],
+    )
+    def stop(self, request, queryset):
+        count = sum(withdraw(pk) for pk in queryset.values_list("pk", flat=True))
+        self.message_user(request, f"Пропущено ожидающих сообщений — {count}.")
 
 
 @admin.register(Delivery)

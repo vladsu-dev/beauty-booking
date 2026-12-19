@@ -205,6 +205,7 @@ class Campaign(m.Model):
     text = m.TextField("Текст", max_length=3900)
     planned = m.DateTimeField("Отправить после", default=timezone.now)
     launched = m.DateTimeField("В очереди с", null=True, editable=False)
+    cancelled_at = m.DateTimeField("Рассылка остановлена", null=True, editable=False)
 
     def __str__(self):
         return self.text[:60]

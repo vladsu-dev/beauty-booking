@@ -16,6 +16,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from .models import Client, Master, Service, Shift, Visit
 from .privacy import interact, restore_demo
+from .throttle import client_address, consume
 from .views import sample_schedule
 
 
@@ -64,6 +65,14 @@ def payload(result, gate, sample=False):
     )
 
 
+def too_many(retry):
+    return JsonResponse(
+        {"error": "Слишком много запросов. Повторите позже."},
+        status=429,
+        headers={"Retry-After": str(retry)},
+    )
+
+
 @xframe_options_exempt
 @require_GET
 def app(request):
@@ -88,7 +97,16 @@ def api(request):
         return HttpResponseBadRequest()
     if len(request.body) > 32768:
         return HttpResponseBadRequest()
+    address = client_address(request)
+    retry = consume(
+        "ip:" + address, settings.MINI_IP_RATE_LIMIT, settings.MINI_RATE_WINDOW
+    )
+    if retry:
+        return too_many(retry)
     uid, defaults = telegram_identity(request.POST.get("initData"))
+    retry = consume(f"user:{uid}", settings.MINI_RATE_LIMIT, settings.MINI_RATE_WINDOW)
+    if retry:
+        return too_many(retry)
     return payload(*interact(uid, defaults, request.POST.get("action", "book"), "mini"))
 
 

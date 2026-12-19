@@ -373,8 +373,8 @@ class MigrationHistory(TransactionTestCase):
         from django.db.migrations.executor import MigrationExecutor
 
         before = [("salon", "0001_initial")]
-        after = [("salon", "0003_privacy")]
         executor = MigrationExecutor(connection)
+        after = executor.loader.graph.leaf_nodes("salon")
         executor.migrate(before)
         try:
             models = executor.loader.project_state(before).apps

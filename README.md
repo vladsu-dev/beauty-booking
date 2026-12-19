@@ -60,8 +60,9 @@ flowchart LR
 ```
 
 Redis не является хранилищем записей. При его недоступности каталог читается из
-PostgreSQL, а ограничители переключаются на локальный резервный счётчик: у Telegram
-не бывает идеальной однократности доставки, и это отражено в коде и документации.
+PostgreSQL, а ограничители переключаются на локальный резервный счётчик. У Telegram
+не бывает идеальной однократности доставки — это ограничение отражено в коде и
+документации.
 
 | Слой | Выбор | Назначение |
 |---|---|---|
@@ -161,11 +162,17 @@ CI в GitHub Actions на каждый push поднимает PostgreSQL 16 и 
 зависимости, запускает `ruff`, 79 автоматических тестов Django и проверку отсутствия
 неприменённых миграций.
 
+Тесты Django удобно запускать в контейнере, а `ruff` — в отдельном виртуальном
+окружении разработчика:
+
 ```sh
 docker compose build migrate
 docker compose up -d --no-build admin
 docker compose exec admin python manage.py test
 docker compose exec admin python manage.py makemigrations --check --dry-run
+
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 ```
